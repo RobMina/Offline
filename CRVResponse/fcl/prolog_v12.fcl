@@ -155,6 +155,7 @@ BEGIN_PROLOG
       numberSamplesNZS             : @local::NumberSamplesNZS
       simulateNZS                  : @local::SimulateNZS
       prescalingFactorNZS          : 10
+      randomFEBDigitizationPhase   : false  //true: independent random TDC=0 phase per FEB and event (not corrected in reco)
     }
     CrvDigi:
     {

@@ -66,6 +66,7 @@ namespace mu2e
       fhicl::Atom<int> numberSamplesNZS{Name("numberSamplesNZS")}; //134
       fhicl::Atom<bool> simulateNZS{Name("simulateNZS")}; //false
       fhicl::Atom<int> prescalingFactorNZS{Name("prescalingFactorNZS")}; //10
+      fhicl::Atom<bool> randomFEBDigitizationPhase{Name("randomFEBDigitizationPhase"), Comment("shift each FEB's TDC=0 by an independent random phase U(0, digitization period) per event, which the reco does not know"), false};
     };
     using Parameters = art::EDProducer::Table<Config>;
     explicit CrvWaveformsGenerator(const Parameters& conf);
@@ -92,6 +93,7 @@ namespace mu2e
     int                                 _numberSamplesNZS;
     bool                                _simulateNZS;
     int                                 _prescalingFactorNZS;
+    bool                                _randomFEBDigitizationPhase;
 
     CLHEP::HepRandomEngine&             _engine;
     CLHEP::RandFlat                     _randFlat;
@@ -129,6 +131,7 @@ namespace mu2e
     _numberSamplesNZS(conf().numberSamplesNZS()),
     _simulateNZS(conf().simulateNZS()),
     _prescalingFactorNZS(conf().prescalingFactorNZS()),
+    _randomFEBDigitizationPhase(conf().randomFEBDigitizationPhase()),
     _engine{createEngine(art::ServiceHandle<SeedService>()->getSeed())},
     _randFlat{_engine},
     _randGaussQ{_engine}
@@ -182,14 +185,13 @@ namespace mu2e
     art::Handle<CrvSiPMChargesCollection> crvSiPMChargesCollection;
     event.getByLabel(_crvSiPMChargesModuleLabel,"",crvSiPMChargesCollection);
 
+    //all FEBs share the distributed clock: TDC=0 at the event window start, as assumed by the reco
     _digitizationPointShiftFEBs.clear();
     unsigned int nFEBs = CRVId::nFEBPerROC*CRVId::nROC;  //a few more FEBs than we need
-    for(unsigned int i=0; i<nFEBs; ++i)
+    _digitizationPointShiftFEBs.resize(nFEBs, 0.0);
+    if(_randomFEBDigitizationPhase)
     {
-      //the closest digitization point with respect to a certain time
-      //can happen anywhere within the digitization period of 12.5ns.
-      //this time is different for each FEB.
-      _digitizationPointShiftFEBs.emplace_back(_randFlat.fire()*CRVDigitizationPeriod);
+      for(unsigned int i=0; i<nFEBs; ++i) _digitizationPointShiftFEBs[i]=_randFlat.fire()*CRVDigitizationPeriod;
     }
 
     for(CrvSiPMChargesCollection::const_iterator iter=crvSiPMChargesCollection->begin();
@@ -214,8 +216,7 @@ namespace mu2e
         timeOffset*=_timeOffsetScale;   //random time offsets can be scaled to a wider or smaller spread
       }
 
-      //need to find where this FEB's TDC=0 (first point after the event window start, i.e. first clock tick after POT) is located with respect to the global time
-      //can be anywhere within the digitization period
+      //time of this FEB's TDC=0 with respect to the global time (the event window start, unless randomFEBDigitizationPhase is set)
       double digitizationPointShiftFEB=_digitizationPointShiftFEBs[FEB];
       double TDC0time=eventWindowStart+digitizationPointShiftFEB;  //that's the time when TDC=0 for this FEB
 
